@@ -7,7 +7,11 @@ BASE = "https://absite.ru/crossw/"
 
 def fetch(url):
     r = requests.get(url, timeout=20)
-    r.encoding = r.apparent_encoding
+    # Use the charset declared by the server when available; only fall back
+    # to apparent_encoding when requests couldn't determine it (otherwise the
+    # heuristic can misdetect Russian text as, e.g., MacRoman and corrupt it).
+    if not r.encoding or r.encoding == "ISO-8859-1":
+        r.encoding = r.apparent_encoding
     return r.text
 
 
@@ -37,8 +41,10 @@ def extract_print_data(print_html):
     soup = BeautifulSoup(print_html, "html.parser")
 
     # remove junk
-    for t in soup.find_all(["script", "a", "button"]):
+    for t in soup.find_all(["script", "a", "button", "style"]):
         t.decompose()
+    for sp in soup.find_all("div", class_=["grid-spacer-left", "grid-spacer-right"]):
+        sp.decompose()
 
     # image
     img = soup.find("img")
@@ -51,9 +57,20 @@ def extract_print_data(print_html):
     else:
         img_html = "<p>Изображение не найдено.</p>"
 
-    # clues
-    clues = soup.find("div", {"id": "clues"})
-    clues_html = str(clues) if clues else "<p>Вопросы не найдены.</p>"
+    # clues: absite print pages place horizontal clues in #cr-pl and vertical clues in #cr-pr
+    pl = soup.find("div", {"id": "cr-pl"})
+    pr = soup.find("div", {"id": "cr-pr"})
+
+    if pl or pr:
+        parts = []
+        if pl:
+            parts.append(str(pl))
+        if pr:
+            parts.append(str(pr))
+        clues_html = f'<div class="clues-container">{"".join(parts)}</div>'
+    else:
+        clues = soup.find("div", {"id": "clues"})
+        clues_html = str(clues) if clues else "<p>Вопросы не найдены.</p>"
 
     return img_html, clues_html
 
@@ -109,6 +126,25 @@ body {{
     margin-top: 0.03cm;
 }}
 
+.clues-container {{
+    display: flex;
+    gap: 1.5cm;
+    justify-content: space-between;
+}}
+
+#cr-pl, #cr-pr {{
+    flex: 1;
+    font-size: 10pt;
+    line-height: 1.35;
+}}
+
+@media (max-width: 600px) {{
+    .clues-container {{
+        flex-direction: column;
+        gap: 0.5cm;
+    }}
+}}
+
 /* Answers pinned to bottom */
 .answers-block {{
     margin-top: auto;
@@ -153,6 +189,18 @@ body {{
         margin: 0.2cm 0;       /* small spacing around clues */
     }}
 
+    .clues-container {{
+        display: flex;
+        gap: 0.8cm;
+        justify-content: space-between;
+    }}
+
+    #cr-pl, #cr-pr {{
+        flex: 1;
+        font-size: 9pt;
+        line-height: 1.25;
+    }}
+
     .answers-block {{
         flex-shrink: 0;        /* stick to bottom */
         margin-top: auto;
@@ -178,7 +226,7 @@ body {{
 {img}
 </div>
 
-<div class="block">
+<div class="block clues-block">
 <h2>Вопросы</h2>
 {clues}
 </div>
